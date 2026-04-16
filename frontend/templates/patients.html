@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Patients — Health Monitor</title>
+<link rel="stylesheet" href="/static/css/main.css">
+<style>
+.search-bar {
+  padding: 10px 16px; background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
+  color: #fff; font-size: 14px; outline: none; width: 260px;
+}
+.patient-code { font-family: monospace; font-size: 12px; color: #60a5fa; }
+</style>
+</head>
+<body>
+<nav class="sidebar">
+  <div class="sidebar-logo"><h2>❤️ Health Monitor</h2><p>Patient Vitals Analytics</p></div>
+  <div class="nav">
+    <a href="/dashboard"><span class="icon">📊</span>Dashboard</a>
+    <a href="/patients" class="active"><span class="icon">🏥</span>Patients</a>
+    <a href="/alerts"><span class="icon">🔔</span>Alerts</a>
+  </div>
+  <div class="sidebar-footer">
+    <div class="user-chip">
+      <div class="avatar" id="user-av">A</div>
+      <div class="info">
+        <div class="name" id="user-name">User</div>
+        <div class="role" id="user-role"></div>
+      </div>
+    </div>
+    <button class="logout-btn" onclick="logout()">Sign Out</button>
+  </div>
+</nav>
+
+<div class="main">
+  <div class="page-header">
+    <h1>Patients</h1>
+    <p>Manage and monitor all registered patients</p>
+  </div>
+
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+    <input class="search-bar" id="search" placeholder="🔍  Search patients..." oninput="filterPatients()">
+    <button class="btn-primary" onclick="openModal()">+ Add Patient</button>
+  </div>
+
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr>
+          <th>Code</th><th>Name</th><th>Age/Gender</th>
+          <th>Heart Rate</th><th>BP</th><th>Sugar</th><th>SpO₂</th>
+          <th>Last Reading</th><th>Alerts</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="patients-tbody">
+        <tr><td colspan="10" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add Patient Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <h3>Add New Patient</h3>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Patient Code *</label>
+        <input type="text" id="f-code" placeholder="PAT-006">
+      </div>
+      <div class="form-group">
+        <label>Full Name *</label>
+        <input type="text" id="f-name" placeholder="Full name">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Age</label>
+        <input type="number" id="f-age" placeholder="Age" min="1" max="120">
+      </div>
+      <div class="form-group">
+        <label>Gender</label>
+        <select id="f-gender">
+          <option value="">Select</option>
+          <option>Male</option><option>Female</option><option>Other</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Contact</label>
+      <input type="text" id="f-contact" placeholder="Phone number">
+    </div>
+    <div class="form-group">
+      <label>Address</label>
+      <input type="text" id="f-address" placeholder="Address">
+    </div>
+    <div class="form-group">
+      <label>Medical History</label>
+      <textarea id="f-history" rows="3" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:#fff;font-size:14px;outline:none;resize:vertical" placeholder="Existing conditions, medications..."></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" onclick="savePatient()">Save Patient</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let allPatients = [];
+
+async function api(url, opts={}) {
+  const r = await fetch(url, opts);
+  if (r.status === 401) { window.location='/login'; throw 'unauth'; }
+  return r.json();
+}
+
+function vc(val, field) {
+  const t = { heart_rate:{l:50,h:120}, systolic_bp:{l:90,h:140},
+              blood_sugar:{l:70,h:180}, oxygen_saturation:{l:94,h:100} };
+  const th = t[field]; if (!th || val==null) return 'ok';
+  if (val>th.h*1.15||val<th.l*0.85) return 'critical';
+  if (val>th.h||val<th.l) return 'warning';
+  return 'ok';
+}
+
+async function loadPatients() {
+  allPatients = await api('/api/patients');
+  renderPatients(allPatients);
+}
+
+function renderPatients(data) {
+  document.getElementById('patients-tbody').innerHTML = data.map(p => `
+    <tr style="cursor:pointer" onclick="window.location='/patient/${p.id}'">
+      <td class="patient-code">${p.patient_code}</td>
+      <td><strong>${p.full_name}</strong></td>
+      <td>${p.age||'–'} / ${p.gender||'–'}</td>
+      <td class="vital-val ${vc(p.heart_rate,'heart_rate')}">${p.heart_rate?.toFixed(0)||'–'} bpm</td>
+      <td class="vital-val ${vc(p.systolic_bp,'systolic_bp')}">${p.systolic_bp?.toFixed(0)||'–'}/${p.diastolic_bp?.toFixed(0)||'–'}</td>
+      <td class="vital-val ${vc(p.blood_sugar,'blood_sugar')}">${p.blood_sugar?.toFixed(0)||'–'}</td>
+      <td class="vital-val ${vc(p.oxygen_saturation,'oxygen_saturation')}">${p.oxygen_saturation?.toFixed(1)||'–'}%</td>
+      <td style="font-size:12px;color:rgba(255,255,255,0.4)">${p.last_reading ? new Date(p.last_reading).toLocaleString() : 'No data'}</td>
+      <td>${p.unread_alerts > 0 ? `<span class="badge badge-critical">${p.unread_alerts}</span>` : '<span class="badge badge-ok">0</span>'}</td>
+      <td onclick="event.stopPropagation()">
+        <a href="/patient/${p.id}" class="btn-ghost btn-sm" style="display:inline-block;text-decoration:none">View</a>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="10" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">No patients found</td></tr>';
+}
+
+function filterPatients() {
+  const q = document.getElementById('search').value.toLowerCase();
+  renderPatients(allPatients.filter(p =>
+    p.full_name.toLowerCase().includes(q) ||
+    (p.patient_code||'').toLowerCase().includes(q)
+  ));
+}
+
+function openModal() { document.getElementById('modal').classList.add('open'); }
+function closeModal() { document.getElementById('modal').classList.remove('open'); }
+
+async function savePatient() {
+  const code = document.getElementById('f-code').value.trim();
+  const name = document.getElementById('f-name').value.trim();
+  if (!code || !name) { toast('Patient Code and Name are required', true); return; }
+  const data = {
+    patient_code: code, full_name: name,
+    age: document.getElementById('f-age').value || null,
+    gender: document.getElementById('f-gender').value || null,
+    contact: document.getElementById('f-contact').value,
+    address: document.getElementById('f-address').value,
+    medical_history: document.getElementById('f-history').value
+  };
+  const res = await api('/api/patients', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(data)
+  });
+  if (res.id) {
+    toast('Patient added successfully!');
+    closeModal(); loadPatients();
+  } else { toast(res.error||'Error', true); }
+}
+
+function toast(msg, err=false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'show'+(err?' err':'');
+  setTimeout(()=>t.className='', 3000);
+}
+
+async function logout() {
+  await fetch('/api/logout', {method:'POST'});
+  window.location='/login';
+}
+
+loadPatients();
+</script>
+</body>
+</html>

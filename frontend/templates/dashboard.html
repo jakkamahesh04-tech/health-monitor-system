@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — Health Monitor</title>
+<link rel="stylesheet" href="/static/css/main.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.vital-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(255,255,255,0.05); border-radius: 8px;
+  padding: 4px 10px; font-size: 12px;
+}
+.patient-row td { cursor: pointer; }
+.chart-wrap { padding: 20px; height: 260px; }
+</style>
+</head>
+<body>
+<nav class="sidebar">
+  <div class="sidebar-logo">
+    <h2>❤️ Health Monitor</h2>
+    <p>Patient Vitals Analytics</p>
+  </div>
+  <div class="nav">
+    <a href="/dashboard" class="active"><span class="icon">📊</span>Dashboard</a>
+    <a href="/patients"><span class="icon">🏥</span>Patients</a>
+    <a href="/alerts"><span class="icon">🔔</span>Alerts <span id="nav-badge" style="margin-left:auto;background:#ef4444;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;display:none"></span></a>
+  </div>
+  <div class="sidebar-footer">
+    <div class="user-chip">
+      <div class="avatar" id="user-av">A</div>
+      <div class="info">
+        <div class="name" id="user-name">Loading...</div>
+        <div class="role" id="user-role">–</div>
+      </div>
+    </div>
+    <button class="logout-btn" onclick="logout()">Sign Out</button>
+  </div>
+</nav>
+
+<div class="main">
+  <div class="page-header">
+    <h1>Dashboard</h1>
+    <p id="timestamp">Loading...</p>
+  </div>
+
+  <div class="stats-grid" id="stats-grid">
+    <div class="stat-card skeleton" style="height:100px"></div>
+    <div class="stat-card skeleton" style="height:100px"></div>
+    <div class="stat-card skeleton" style="height:100px"></div>
+    <div class="stat-card skeleton" style="height:100px"></div>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:20px">
+    <div class="table-card">
+      <div class="table-header">
+        <h3>📋 Live Patient Vitals</h3>
+        <button class="btn-primary btn-sm" onclick="refreshAll()">↻ Refresh</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Patient</th><th>HR</th><th>BP</th><th>Sugar</th><th>SpO₂</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="vitals-tbody">
+          <tr><td colspan="6" style="text-align:center;color:rgba(255,255,255,0.3);padding:28px">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-card">
+      <div class="table-header">
+        <h3>🔔 Recent Alerts</h3>
+        <a href="/alerts"><span style="font-size:12px;color:#60a5fa">View all →</span></a>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Patient</th><th>Alert</th><th>Severity</th><th>Time</th></tr>
+        </thead>
+        <tbody id="alerts-tbody">
+          <tr><td colspan="4" style="text-align:center;color:rgba(255,255,255,0.3);padding:28px">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="table-card">
+    <div class="table-header">
+      <h3>📈 Vitals Trend — Select Patient</h3>
+      <select id="chart-pid" onchange="loadChart()" style="background:#0d1520;border:1px solid rgba(255,255,255,0.12);color:#fff;padding:7px 12px;border-radius:8px;font-size:13px">
+        <option value="">-- Select --</option>
+      </select>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="vitals-chart"></canvas>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let chart = null;
+
+async function api(url) {
+  const r = await fetch(url);
+  if (r.status === 401) { window.location='/login'; throw 'unauth'; }
+  return r.json();
+}
+
+async function loadUser() {
+  // Session info comes from template variables in a real deploy;
+  // here we read from DOM injected by Flask
+  const name = "{{ user.full_name }}";
+  const role = "{{ user.role }}";
+  document.getElementById('user-name').textContent = name || 'User';
+  document.getElementById('user-role').textContent = role || '';
+  document.getElementById('user-av').textContent = (name||'U')[0].toUpperCase();
+}
+
+async function loadStats() {
+  const d = await api('/api/dashboard/stats');
+  document.getElementById('stats-grid').innerHTML = `
+    <div class="stat-card">
+      <div class="icon-bg" style="background:#0072ff">🏥</div>
+      <div class="label">Total Patients</div>
+      <div class="value">${d.total_patients}</div>
+      <div class="sub">Active monitored</div>
+    </div>
+    <div class="stat-card">
+      <div class="icon-bg" style="background:#f59e0b">🔔</div>
+      <div class="label">Unread Alerts</div>
+      <div class="value">${d.unread_alerts}</div>
+      <div class="sub">${d.critical_alerts} critical</div>
+    </div>
+    <div class="stat-card">
+      <div class="icon-bg" style="background:#ef4444">⚠️</div>
+      <div class="label">Critical Alerts</div>
+      <div class="value">${d.critical_alerts}</div>
+      <div class="sub">Needs attention</div>
+    </div>
+    <div class="stat-card">
+      <div class="icon-bg" style="background:#10b981">📡</div>
+      <div class="label">Readings/hr</div>
+      <div class="value">${d.readings_last_hour}</div>
+      <div class="sub">Last 60 minutes</div>
+    </div>
+  `;
+  // nav badge
+  if (d.unread_alerts > 0) {
+    const b = document.getElementById('nav-badge');
+    b.textContent = d.unread_alerts; b.style.display = 'inline';
+  }
+}
+
+function vitalClass(val, field) {
+  const t = { heart_rate:{l:50,h:120}, systolic_bp:{l:90,h:140},
+              blood_sugar:{l:70,h:180}, oxygen_saturation:{l:94,h:100} };
+  const th = t[field];
+  if (!th || val == null) return 'ok';
+  if (val > th.h * 1.15 || val < th.l * 0.85) return 'critical';
+  if (val > th.h || val < th.l) return 'warning';
+  return 'ok';
+}
+
+async function loadVitals() {
+  const rows = await api('/api/dashboard/latest_vitals');
+  const sel = document.getElementById('chart-pid');
+  sel.innerHTML = '<option value="">-- Select --</option>';
+  rows.forEach(r => sel.innerHTML += `<option value="${r.patient_id}">${r.full_name}</option>`);
+
+  document.getElementById('vitals-tbody').innerHTML = rows.map(r => `
+    <tr class="patient-row" onclick="window.location='/patient/${r.patient_id}'">
+      <td><strong>${r.full_name}</strong><br><span style="font-size:11px;color:rgba(255,255,255,0.4)">${r.patient_code||''}</span></td>
+      <td class="vital-val ${vitalClass(r.heart_rate,'heart_rate')}">${r.heart_rate?.toFixed(0)||'–'} bpm</td>
+      <td class="vital-val ${vitalClass(r.systolic_bp,'systolic_bp')}">${r.systolic_bp?.toFixed(0)||'–'}/${r.diastolic_bp?.toFixed(0)||'–'}</td>
+      <td class="vital-val ${vitalClass(r.blood_sugar,'blood_sugar')}">${r.blood_sugar?.toFixed(0)||'–'} mg/dL</td>
+      <td class="vital-val ${vitalClass(r.oxygen_saturation,'oxygen_saturation')}">${r.oxygen_saturation?.toFixed(1)||'–'}%</td>
+      <td>${statusBadge(r)}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="6" style="text-align:center;padding:28px;color:rgba(255,255,255,0.3)">No data</td></tr>';
+}
+
+function statusBadge(r) {
+  const fields = [
+    [r.heart_rate,'heart_rate'], [r.systolic_bp,'systolic_bp'],
+    [r.blood_sugar,'blood_sugar'], [r.oxygen_saturation,'oxygen_saturation']
+  ];
+  const worst = fields.reduce((acc,[v,f]) => {
+    const c = vitalClass(v,f);
+    if (c==='critical') return 'critical';
+    if (c==='warning' && acc!=='critical') return 'warning';
+    return acc;
+  }, 'ok');
+  const map = { ok:'badge-ok', warning:'badge-warning', critical:'badge-critical' };
+  const txt = { ok:'Normal', warning:'Warning', critical:'Critical' };
+  return `<span class="badge ${map[worst]}">${txt[worst]}</span>`;
+}
+
+async function loadAlerts() {
+  const rows = await api('/api/alerts?unread=true');
+  document.getElementById('alerts-tbody').innerHTML = rows.slice(0,8).map(r => `
+    <tr>
+      <td>${r.patient_name}</td>
+      <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.message}">${r.message}</td>
+      <td><span class="badge badge-${r.severity}">${r.severity}</span></td>
+      <td style="font-size:11px;color:rgba(255,255,255,0.4)">${relTime(r.created_at)}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="4" style="text-align:center;padding:28px;color:rgba(255,255,255,0.3)">No alerts</td></tr>';
+}
+
+async function loadChart() {
+  const pid = document.getElementById('chart-pid').value;
+  if (!pid) return;
+  const rows = await api(`/api/vitals/${pid}?hours=6&limit=50`);
+  rows.reverse();
+  const labels = rows.map(r => new Date(r.recorded_at).toLocaleTimeString());
+
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById('vitals-chart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Heart Rate', data: rows.map(r=>r.heart_rate), borderColor:'#f87171', tension:.4, pointRadius:2 },
+        { label: 'Systolic BP', data: rows.map(r=>r.systolic_bp), borderColor:'#60a5fa', tension:.4, pointRadius:2 },
+        { label: 'Blood Sugar', data: rows.map(r=>r.blood_sugar), borderColor:'#fbbf24', tension:.4, pointRadius:2 },
+        { label: 'SpO₂', data: rows.map(r=>r.oxygen_saturation), borderColor:'#34d399', tension:.4, pointRadius:2 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend:{ labels:{ color:'rgba(255,255,255,0.6)', boxWidth:12 } } },
+      scales: {
+        x: { ticks:{ color:'rgba(255,255,255,0.4)', maxTicksLimit:8 }, grid:{ color:'rgba(255,255,255,0.05)' } },
+        y: { ticks:{ color:'rgba(255,255,255,0.4)' }, grid:{ color:'rgba(255,255,255,0.05)' } }
+      }
+    }
+  });
+}
+
+function relTime(ts) {
+  const diff = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (diff < 60) return `${Math.floor(diff)}s ago`;
+  if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
+  return `${Math.floor(diff/3600)}h ago`;
+}
+
+async function logout() {
+  await fetch('/api/logout', { method:'POST' });
+  window.location = '/login';
+}
+
+function refreshAll() {
+  loadStats(); loadVitals(); loadAlerts();
+  toast('Refreshed');
+}
+
+function toast(msg, err=false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'show' + (err?' err':'');
+  setTimeout(()=>t.className='', 3000);
+}
+
+document.getElementById('timestamp').textContent =
+  'Last updated: ' + new Date().toLocaleString();
+
+loadUser(); loadStats(); loadVitals(); loadAlerts();
+// Auto refresh every 30 seconds
+setInterval(refreshAll, 30000);
+</script>
+</body>
+</html>

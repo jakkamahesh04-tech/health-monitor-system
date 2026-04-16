@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alerts — Health Monitor</title>
+<link rel="stylesheet" href="/static/css/main.css">
+<style>
+.filter-bar { display:flex; gap:10px; margin-bottom:18px; align-items:center; }
+.filter-bar select {
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 8px; color: #fff; padding: 8px 14px; font-size: 13px; outline: none;
+}
+.alert-msg { max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<nav class="sidebar">
+  <div class="sidebar-logo"><h2>❤️ Health Monitor</h2><p>Patient Vitals Analytics</p></div>
+  <div class="nav">
+    <a href="/dashboard"><span class="icon">📊</span>Dashboard</a>
+    <a href="/patients"><span class="icon">🏥</span>Patients</a>
+    <a href="/alerts" class="active"><span class="icon">🔔</span>Alerts</a>
+  </div>
+  <div class="sidebar-footer">
+    <div class="user-chip">
+      <div class="avatar">D</div>
+      <div class="info"><div class="name">Doctor</div><div class="role">Staff</div></div>
+    </div>
+    <button class="logout-btn" onclick="logout()">Sign Out</button>
+  </div>
+</nav>
+
+<div class="main">
+  <div class="page-header">
+    <h1>🔔 Alerts</h1>
+    <p>Monitor critical and warning notifications for all patients</p>
+  </div>
+
+  <div class="filter-bar">
+    <select id="filter-severity" onchange="loadAlerts()">
+      <option value="">All Severities</option>
+      <option value="critical">Critical</option>
+      <option value="warning">Warning</option>
+      <option value="info">Info</option>
+    </select>
+    <select id="filter-status" onchange="loadAlerts()">
+      <option value="">All Status</option>
+      <option value="unread">Unread Only</option>
+    </select>
+    <button class="btn-primary btn-sm" onclick="markAllRead()" style="margin-left:auto">✓ Mark All Read</button>
+    <button class="btn-ghost btn-sm" onclick="loadAlerts()">↻ Refresh</button>
+  </div>
+
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr><th>Time</th><th>Patient</th><th>Code</th><th>Alert Type</th><th>Message</th><th>Severity</th><th>Status</th><th>Action</th></tr>
+      </thead>
+      <tbody id="alerts-tbody">
+        <tr><td colspan="8" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+async function api(url, opts={}) {
+  const r = await fetch(url, opts);
+  if (r.status === 401) { window.location='/login'; throw 'unauth'; }
+  return r.json();
+}
+
+async function loadAlerts() {
+  const severity = document.getElementById('filter-severity').value;
+  const status   = document.getElementById('filter-status').value;
+  let url = '/api/alerts?';
+  if (status === 'unread') url += 'unread=true&';
+
+  let rows = await api(url);
+  if (severity) rows = rows.filter(r => r.severity === severity);
+
+  document.getElementById('alerts-tbody').innerHTML = rows.map(r => `
+    <tr style="${!r.is_read ? 'background:rgba(255,200,0,0.02)' : ''}">
+      <td style="font-size:12px;white-space:nowrap">${new Date(r.created_at).toLocaleString()}</td>
+      <td><a href="/patient/${r.patient_id}" style="color:#60a5fa;text-decoration:none;font-weight:600">${r.patient_name}</a></td>
+      <td style="font-family:monospace;font-size:11px;color:#60a5fa">${r.patient_code}</td>
+      <td style="font-size:12px">${r.alert_type}</td>
+      <td class="alert-msg" title="${r.message}">${r.message}</td>
+      <td><span class="badge badge-${r.severity}">${r.severity.toUpperCase()}</span></td>
+      <td>${r.is_read
+        ? '<span class="badge badge-ok">Read</span>'
+        : '<span class="badge badge-warning">Unread</span>'}</td>
+      <td>
+        ${!r.is_read
+          ? `<button class="btn-ghost btn-sm" onclick="markRead(${r.id}, this)">✓ Read</button>`
+          : '–'}
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="8" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">No alerts found</td></tr>';
+}
+
+async function markRead(id, btn) {
+  await api(`/api/alerts/${id}/read`, {method:'PATCH'});
+  const row = btn.closest('tr');
+  row.style.background = '';
+  row.querySelectorAll('td')[6].innerHTML = '<span class="badge badge-ok">Read</span>';
+  btn.closest('td').innerHTML = '–';
+  toast('Marked as read');
+}
+
+async function markAllRead() {
+  await api('/api/alerts/read_all', {method:'PATCH'});
+  toast('All alerts marked as read');
+  loadAlerts();
+}
+
+function toast(msg, err=false) {
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className='show'+(err?' err':'');
+  setTimeout(()=>t.className='',3000);
+}
+
+async function logout() {
+  await fetch('/api/logout',{method:'POST'});
+  window.location='/login';
+}
+
+loadAlerts();
+setInterval(loadAlerts, 15000);
+</script>
+</body>
+</html>

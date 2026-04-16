@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Patient Detail — Health Monitor</title>
+<link rel="stylesheet" href="/static/css/main.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+.vitals-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px;
+  margin-bottom: 24px;
+}
+.vital-box {
+  background: #131e2d; border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px; padding: 18px; text-align: center;
+}
+.vital-box .vname { font-size: 11px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing:.5px; }
+.vital-box .vval  { font-size: 28px; font-weight: 700; margin: 6px 0; }
+.vital-box .vunit { font-size: 11px; color: rgba(255,255,255,0.4); }
+.patient-info-card {
+  background: #131e2d; border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 14px; padding: 24px; margin-bottom: 24px;
+  display: flex; gap: 28px; align-items: flex-start;
+}
+.avatar-lg {
+  width: 72px; height: 72px; border-radius: 50%;
+  background: linear-gradient(135deg,#0072ff,#00c9ff);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 28px; font-weight: 700; color: #fff; flex-shrink: 0;
+}
+.info-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; flex: 1; }
+.info-item .key { font-size: 11px; color: rgba(255,255,255,0.4); }
+.info-item .val { font-size: 14px; font-weight: 600; margin-top: 3px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 20px; }
+.tab {
+  padding: 9px 20px; border-radius: 8px; font-size: 13px;
+  font-weight: 600; cursor: pointer; transition: all 0.2s;
+  background: transparent; border: 1px solid rgba(255,255,255,0.1);
+  color: rgba(255,255,255,0.5);
+}
+.tab.active { background: rgba(0,114,255,0.2); border-color: #0072ff; color: #60a5fa; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+.chart-wrap { padding: 20px; height: 280px; }
+</style>
+</head>
+<body>
+<nav class="sidebar">
+  <div class="sidebar-logo"><h2>❤️ Health Monitor</h2><p>Patient Vitals Analytics</p></div>
+  <div class="nav">
+    <a href="/dashboard"><span class="icon">📊</span>Dashboard</a>
+    <a href="/patients" class="active"><span class="icon">🏥</span>Patients</a>
+    <a href="/alerts"><span class="icon">🔔</span>Alerts</a>
+  </div>
+  <div class="sidebar-footer">
+    <div class="user-chip">
+      <div class="avatar">D</div>
+      <div class="info"><div class="name">Doctor</div><div class="role">Staff</div></div>
+    </div>
+    <button class="logout-btn" onclick="logout()">Sign Out</button>
+  </div>
+</nav>
+
+<div class="main">
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
+    <a href="/patients" style="color:#60a5fa;font-size:14px;text-decoration:none">← Patients</a>
+    <span style="color:rgba(255,255,255,0.2)">/</span>
+    <span id="page-title" style="color:#fff;font-size:14px">Loading…</span>
+  </div>
+
+  <!-- Patient Info -->
+  <div class="patient-info-card" id="patient-info">
+    <div style="text-align:center;width:100%;color:rgba(255,255,255,0.3)">Loading patient info…</div>
+  </div>
+
+  <!-- Latest Vitals -->
+  <div class="vitals-grid" id="vitals-grid">
+    <div class="vital-box skeleton" style="height:90px"></div>
+    <div class="vital-box skeleton" style="height:90px"></div>
+    <div class="vital-box skeleton" style="height:90px"></div>
+    <div class="vital-box skeleton" style="height:90px"></div>
+    <div class="vital-box skeleton" style="height:90px"></div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('chart')">📈 Vitals Chart</button>
+    <button class="tab" onclick="switchTab('log')">📋 Readings Log</button>
+    <button class="tab" onclick="switchTab('add')">➕ Add Reading</button>
+    <button class="tab" onclick="switchTab('alerts')">🔔 Alerts</button>
+  </div>
+
+  <div id="tab-chart" class="tab-panel active">
+    <div class="table-card">
+      <div class="table-header">
+        <h3>Vitals Trend</h3>
+        <select id="chart-hours" onchange="loadChart()" style="background:#0d1520;border:1px solid rgba(255,255,255,0.12);color:#fff;padding:7px 12px;border-radius:8px;font-size:13px">
+          <option value="6">Last 6 hrs</option>
+          <option value="12">Last 12 hrs</option>
+          <option value="24" selected>Last 24 hrs</option>
+        </select>
+      </div>
+      <div class="chart-wrap"><canvas id="vitals-chart"></canvas></div>
+    </div>
+  </div>
+
+  <div id="tab-log" class="tab-panel">
+    <div class="table-card">
+      <div class="table-header"><h3>Readings History</h3></div>
+      <table>
+        <thead>
+          <tr><th>Time</th><th>HR</th><th>Systolic</th><th>Diastolic</th><th>Sugar</th><th>SpO₂</th><th>Temp</th><th>Source</th></tr>
+        </thead>
+        <tbody id="log-tbody">
+          <tr><td colspan="8" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tab-add" class="tab-panel">
+    <div class="table-card" style="max-width:600px">
+      <div class="table-header">
+        <h3>Record New Reading</h3>
+        <button class="btn-ghost btn-sm" onclick="simulateReading()">🎲 Simulate</button>
+      </div>
+      <div style="padding:24px">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Heart Rate (BPM)</label>
+            <input type="number" id="v-hr" placeholder="70" step="0.1">
+          </div>
+          <div class="form-group">
+            <label>Systolic BP (mmHg)</label>
+            <input type="number" id="v-sbp" placeholder="120" step="0.1">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Diastolic BP (mmHg)</label>
+            <input type="number" id="v-dbp" placeholder="80" step="0.1">
+          </div>
+          <div class="form-group">
+            <label>Blood Sugar (mg/dL)</label>
+            <input type="number" id="v-sugar" placeholder="100" step="0.1">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Oxygen Saturation (%)</label>
+            <input type="number" id="v-spo2" placeholder="98" step="0.01" max="100">
+          </div>
+          <div class="form-group">
+            <label>Temperature (°C)</label>
+            <input type="number" id="v-temp" placeholder="36.6" step="0.1">
+          </div>
+        </div>
+        <div id="alert-result" style="display:none;margin-top:12px"></div>
+        <div style="margin-top:20px;display:flex;gap:10px">
+          <button class="btn-primary" onclick="saveReading()">Save Reading</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-alerts" class="tab-panel">
+    <div class="table-card">
+      <div class="table-header">
+        <h3>Patient Alerts</h3>
+        <button class="btn-ghost btn-sm" onclick="loadPatientAlerts()">↻ Refresh</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Type</th><th>Message</th><th>Severity</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody id="alert-tbody">
+          <tr><td colspan="6" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const PID = {{ patient_id }};
+let chartObj = null;
+
+async function api(url, opts={}) {
+  const r = await fetch(url, opts);
+  if (r.status === 401) { window.location='/login'; throw 'unauth'; }
+  return r.json();
+}
+
+function vc(val, field) {
+  const t = { heart_rate:{l:50,h:120}, systolic_bp:{l:90,h:140},
+              blood_sugar:{l:70,h:180}, oxygen_saturation:{l:94,h:100},
+              temperature:{l:35,h:38} };
+  const th = t[field]; if (!th||val==null) return 'ok';
+  if (val>th.h*1.15||val<th.l*0.85) return 'critical';
+  if (val>th.h||val<th.l) return 'warning';
+  return 'ok';
+}
+
+async function loadPatient() {
+  const p = await api(`/api/patients/${PID}`);
+  document.getElementById('page-title').textContent = p.full_name;
+  document.getElementById('patient-info').innerHTML = `
+    <div class="avatar-lg">${p.full_name[0]}</div>
+    <div class="info-grid">
+      <div class="info-item"><div class="key">Patient Code</div><div class="val" style="color:#60a5fa">${p.patient_code}</div></div>
+      <div class="info-item"><div class="key">Full Name</div><div class="val">${p.full_name}</div></div>
+      <div class="info-item"><div class="key">Age</div><div class="val">${p.age||'–'}</div></div>
+      <div class="info-item"><div class="key">Gender</div><div class="val">${p.gender||'–'}</div></div>
+      <div class="info-item"><div class="key">Contact</div><div class="val">${p.contact||'–'}</div></div>
+      <div class="info-item"><div class="key">Doctor</div><div class="val">${p.doctor_name||'–'}</div></div>
+      <div class="info-item" style="grid-column:span 2"><div class="key">Medical History</div><div class="val">${p.medical_history||'–'}</div></div>
+    </div>
+  `;
+}
+
+async function loadLatestVitals() {
+  const rows = await api(`/api/vitals/${PID}?hours=24&limit=1`);
+  const r = rows[0];
+  if (!r) {
+    document.getElementById('vitals-grid').innerHTML = '<div style="color:rgba(255,255,255,0.3);grid-column:span 5;text-align:center;padding:20px">No readings yet</div>';
+    return;
+  }
+  const vitals = [
+    { name:'Heart Rate', val:r.heart_rate?.toFixed(0), unit:'BPM', field:'heart_rate', icon:'💓' },
+    { name:'Blood Pressure', val:r.systolic_bp?.toFixed(0)+'/'+r.diastolic_bp?.toFixed(0), unit:'mmHg', field:'systolic_bp', icon:'🩸' },
+    { name:'Blood Sugar', val:r.blood_sugar?.toFixed(0), unit:'mg/dL', field:'blood_sugar', icon:'🩺' },
+    { name:'SpO₂', val:r.oxygen_saturation?.toFixed(1), unit:'%', field:'oxygen_saturation', icon:'🫁' },
+    { name:'Temperature', val:r.temperature?.toFixed(1), unit:'°C', field:'temperature', icon:'🌡️' },
+  ];
+  document.getElementById('vitals-grid').innerHTML = vitals.map(v => `
+    <div class="vital-box">
+      <div class="vname">${v.icon} ${v.name}</div>
+      <div class="vval vital-val ${vc(parseFloat(v.val), v.field)}">${v.val||'–'}</div>
+      <div class="vunit">${v.unit}</div>
+    </div>
+  `).join('');
+}
+
+async function loadChart() {
+  const hours = document.getElementById('chart-hours').value;
+  const rows = await api(`/api/vitals/${PID}?hours=${hours}&limit=100`);
+  rows.reverse();
+  const labels = rows.map(r => new Date(r.recorded_at).toLocaleTimeString());
+  if (chartObj) chartObj.destroy();
+  chartObj = new Chart(document.getElementById('vitals-chart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label:'Heart Rate', data:rows.map(r=>r.heart_rate), borderColor:'#f87171', backgroundColor:'rgba(248,113,113,0.08)', fill:true, tension:.4, pointRadius:2 },
+        { label:'Systolic BP', data:rows.map(r=>r.systolic_bp), borderColor:'#60a5fa', tension:.4, pointRadius:2 },
+        { label:'Blood Sugar', data:rows.map(r=>r.blood_sugar), borderColor:'#fbbf24', tension:.4, pointRadius:2 },
+        { label:'SpO₂', data:rows.map(r=>r.oxygen_saturation), borderColor:'#34d399', tension:.4, pointRadius:2 },
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{ labels:{ color:'rgba(255,255,255,0.6)', boxWidth:12 } } },
+      scales:{
+        x:{ ticks:{ color:'rgba(255,255,255,0.4)', maxTicksLimit:8 }, grid:{ color:'rgba(255,255,255,0.05)' } },
+        y:{ ticks:{ color:'rgba(255,255,255,0.4)' }, grid:{ color:'rgba(255,255,255,0.05)' } }
+      }
+    }
+  });
+}
+
+async function loadLog() {
+  const rows = await api(`/api/vitals/${PID}?hours=48&limit=50`);
+  document.getElementById('log-tbody').innerHTML = rows.map(r => `
+    <tr>
+      <td style="font-size:12px">${new Date(r.recorded_at).toLocaleString()}</td>
+      <td class="vital-val ${vc(r.heart_rate,'heart_rate')}">${r.heart_rate?.toFixed(0)||'–'}</td>
+      <td class="vital-val ${vc(r.systolic_bp,'systolic_bp')}">${r.systolic_bp?.toFixed(0)||'–'}</td>
+      <td>${r.diastolic_bp?.toFixed(0)||'–'}</td>
+      <td class="vital-val ${vc(r.blood_sugar,'blood_sugar')}">${r.blood_sugar?.toFixed(0)||'–'}</td>
+      <td class="vital-val ${vc(r.oxygen_saturation,'oxygen_saturation')}">${r.oxygen_saturation?.toFixed(1)||'–'}</td>
+      <td>${r.temperature?.toFixed(1)||'–'}</td>
+      <td><span class="badge badge-info">${r.source}</span></td>
+    </tr>
+  `).join('') || '<tr><td colspan="8" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">No data</td></tr>';
+}
+
+async function loadPatientAlerts() {
+  const rows = await api(`/api/alerts?patient_id=${PID}`);
+  document.getElementById('alert-tbody').innerHTML = rows.map(r => `
+    <tr>
+      <td style="font-size:12px">${new Date(r.created_at).toLocaleString()}</td>
+      <td style="font-size:12px;color:#60a5fa">${r.alert_type}</td>
+      <td style="max-width:220px">${r.message}</td>
+      <td><span class="badge badge-${r.severity}">${r.severity}</span></td>
+      <td>${r.is_read ? '<span class="badge badge-ok">Read</span>' : '<span class="badge badge-warning">Unread</span>'}</td>
+      <td>${!r.is_read ? `<button class="btn-ghost btn-sm" onclick="markRead(${r.id}, this)">✓ Mark Read</button>` : ''}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="6" style="text-align:center;padding:40px;color:rgba(255,255,255,0.3)">No alerts</td></tr>';
+}
+
+async function markRead(id, btn) {
+  await api(`/api/alerts/${id}/read`, {method:'PATCH'});
+  btn.closest('tr').querySelectorAll('td')[4].innerHTML = '<span class="badge badge-ok">Read</span>';
+  btn.closest('td').innerHTML = '';
+  toast('Marked as read');
+}
+
+async function saveReading() {
+  const data = {
+    heart_rate:        parseFloat(document.getElementById('v-hr').value)    || null,
+    systolic_bp:       parseFloat(document.getElementById('v-sbp').value)   || null,
+    diastolic_bp:      parseFloat(document.getElementById('v-dbp').value)   || null,
+    blood_sugar:       parseFloat(document.getElementById('v-sugar').value) || null,
+    oxygen_saturation: parseFloat(document.getElementById('v-spo2').value)  || null,
+    temperature:       parseFloat(document.getElementById('v-temp').value)  || null,
+  };
+  const r = await api(`/api/vitals/${PID}`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(data)
+  });
+  if (r.id) {
+    toast(`Reading saved! ${r.alerts_generated > 0 ? r.alerts_generated+' alert(s) generated.' : ''}`);
+    const ar = document.getElementById('alert-result');
+    if (r.alerts_generated > 0) {
+      ar.style.display='block';
+      ar.innerHTML = `<div class="badge badge-critical">⚠️ ${r.alerts_generated} alert(s) triggered — check Alerts tab</div>`;
+    } else { ar.style.display='none'; }
+    loadLatestVitals(); loadChart();
+  } else { toast(r.error||'Error', true); }
+}
+
+async function simulateReading() {
+  const r = await api(`/api/vitals/${PID}/simulate`, {method:'POST'});
+  if (r.id) {
+    toast(`Simulated! ${r.alerts_generated} alert(s).`);
+    loadLatestVitals(); loadChart();
+  }
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  event.target.classList.add('active');
+  if (name==='log') loadLog();
+  if (name==='alerts') loadPatientAlerts();
+  if (name==='chart') loadChart();
+}
+
+function toast(msg, err=false) {
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className='show'+(err?' err':'');
+  setTimeout(()=>t.className='',3500);
+}
+
+async function logout() {
+  await fetch('/api/logout',{method:'POST'});
+  window.location='/login';
+}
+
+loadPatient(); loadLatestVitals(); loadChart();
+</script>
+</body>
+</html>
